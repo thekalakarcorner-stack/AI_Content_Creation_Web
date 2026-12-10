@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PostPilot: create once, customize everywhere</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F8FAFC;--card:#fff;--ink:#111827;--mute:#64748B;--line:#E2E8F0;--brand:#4F46E5;--ok:#10B981;--bad:#EF4444}
+@media(prefers-color-scheme:dark){:root{--bg:#0F172A;--card:#1E293B;--ink:#F1F5F9;--mute:#94A3B8;--line:#334155}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center;padding:12px 24px;background:var(--card);border-bottom:1px solid var(--line)}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 12px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:24px;max-width:1100px;margin:24px auto;padding:0 16px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+section{min-width:0}
+input,textarea,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+input:not([type=checkbox]):not([type=file]),textarea,select{width:100%;margin-bottom:10px}
+button{cursor:pointer}button.main{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:500}button:disabled{opacity:.5}
+.ticks{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:14px}
+.post{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.post textarea{min-height:140px;resize:vertical}
+.row{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.mute{color:var(--mute);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--ok)}
+#thumb{max-width:100%;border-radius:8px;display:block;margin:8px 0}
+a{color:var(--brand)}
+</style>
+</head>
+<body>
+<header><h1>PostPilot</h1><div class="row" id="account"></div></header>
+<main>
+<section>
+  <h2>What do you want to say?</h2>
+  <textarea id="topic" rows="5" placeholder="Today we launched our new productivity app…"></textarea>
+  <input id="audience" placeholder="Who is it for? (optional)">
+  <select id="tone"><option>Professional</option><option>Friendly</option><option>Casual</option><option>Educational</option><option>Promotional</option><option>Inspirational</option><option>Humorous</option></select>
+  <div class="ticks" id="ticks"></div>
+  <label>Photo for your post (optional)<br><input type="file" id="file" accept="image/png,image/jpeg"></label>
+  <img id="thumb" alt="Selected photo" hidden>
+  <input type="password" id="pass" placeholder="App password" style="margin-top:12px">
+  <button class="main" id="gen">Generate posts</button>
+  <p id="msg" role="status"></p>
+</section>
+<section><h2>Review before posting</h2><div id="posts"><p class="mute">Your drafts appear here. Nothing is published until you confirm.</p></div></section>
+</main>
+<script>
+const P={linkedin:{n:'LinkedIn',max:3000},instagram:{n:'Instagram',max:2200,url:'https://www.instagram.com/'},x:{n:'X',max:280,url:'https://x.com/compose/post'},reddit:{n:'Reddit',max:40000,url:'https://www.reddit.com/submit'},youtube:{n:'YouTube',max:5000,url:'https://studio.youtube.com/'}};
+const $=id=>document.getElementById(id);
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+let status={},image=null,drafts={};
+try{drafts=JSON.parse(localStorage.drafts||'{}')}catch{}
+const save=()=>{try{localStorage.drafts=JSON.stringify(drafts)}catch{}};
+const say=(t,c='')=>{$('msg').textContent=t;$('msg').className=c};
+const api=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','x-app-password':$('pass').value},body:JSON.stringify(body||{})});const d=await r.json().catch(()=>({error:'Server error.'}));if(!r.ok)throw Error(d.error);return d};
+
+for(const[id,p]of Object.entries(P))$('ticks').append(el('label',{},el('input',{type:'checkbox',value:id,checked:id==='linkedin'}),' '+p.n));
+
+$('file').onchange=()=>{const f=$('file').files[0];image=null;$('thumb').hidden=true;if(!f)return;if(f.size>5e6){$('file').value='';return say('Image must be under 5 MB.','bad')}const r=new FileReader();r.onload=()=>{image=r.result;$('thumb').src=image;$('thumb').hidden=false};r.readAsDataURL(f)};
+
+$('gen').onclick=async()=>{$('gen').disabled=true;say('Writing…');try{const platforms=[...$('ticks').querySelectorAll(':checked')].map(i=>i.value);const d=await api('/api/generate',{topic:$('topic').value,tone:$('tone').value,audience:$('audience').value,platforms});drafts=Object.fromEntries(platforms.map(p=>[p,String(d[p]||'')]));save();render();say('Drafts ready. Check the facts before posting.','ok')}catch(e){say(e.message,'bad')}$('gen').disabled=false};
+
+function render(){const ids=Object.keys(drafts).filter(i=>P[i]);if(!ids.length)return;$('posts').replaceChildren(...ids.map(card))}
+
+function card(id){
+  const p=P[id],area=el('textarea',{value:drafts[id],ariaLabel:p.n+' post'}),count=el('span',{className:'mute'}),note=el('p',{role:'status'});
+  const direct=id==='linkedin';
+  const btn=el('button',{className:direct?'main':'',textContent:direct?'Publish to LinkedIn':'Copy and open '+p.n});
+  const check=()=>{const n=area.value.length;count.textContent=n+' / '+p.max;count.className=n>p.max?'bad':'mute';btn.disabled=!area.value.trim()||n>p.max||(direct&&!status.linkedin)};
+  area.oninput=()=>{drafts[id]=area.value;save();check()};
+  btn.onclick=async()=>{
+    if(!direct){window.open(p.url,'_blank','noopener');try{await navigator.clipboard.writeText(area.value);note.textContent='Copied. Paste it there to post.'}catch{note.textContent='Select the text and copy it.'}return}
+    if(!confirm('Publish this publicly to LinkedIn as '+status.linkedin+(image?' with your photo':'')+'?'))return;
+    btn.disabled=true;note.textContent='Publishing…';note.className='';
+    try{const d=await api('/api/publish/linkedin',{text:area.value,image,requestId:crypto.randomUUID()});note.className='ok';note.textContent='Published. ';if(d.url)note.append(el('a',{href:d.url,target:'_blank',textContent:'View post'}))}
+    catch(e){note.className='bad';note.textContent=e.message;check()}
+  };
+  check();
+  return el('div',{className:'post'},el('div',{className:'row'},el('h2',{textContent:p.n}),count),area,btn,note);
+}
+
+(async()=>{
+  status=await(await fetch('/api/status')).json();
+  if(status.linkedin){const out=el('button',{textContent:'Disconnect'});out.onclick=async()=>{await api('/api/linkedin/disconnect');location.reload()};$('account').append(el('span',{textContent:'LinkedIn: '+status.linkedin}),out)}
+  else $('account').append(status.linkedinReady?el('a',{href:'/auth/linkedin',textContent:'Connect LinkedIn'}):el('span',{className:'mute',textContent:'LinkedIn keys not set up yet'}));
+  if(location.search.includes('error=linkedin'))say('LinkedIn connection failed. Try again.','bad');
+  render();
+})();
+</script>
+</body>
+</html>
